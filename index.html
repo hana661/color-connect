@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Color Connect - Puzzle Game</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Loading Screen -->
+    <div id="loadingScreen" class="screen active">
+        <div class="loading-container">
+            <h1 class="loading-title">Color Connect</h1>
+            <div class="loading-spinner"></div>
+            <p class="loading-text">Loading...</p>
+        </div>
+    </div>
+    <!-- Main Menu Screen -->
+    <div id="mainMenu" class="screen">
+        <div class="menu-container">
+            <h1 class="game-title">Color Connect</h1>
+            <p class="game-subtitle">Restore color to the world</p>
+            <div class="menu-buttons">
+                <button class="menu-btn" id="startBtn">Start Game</button>
+                <button class="menu-btn" id="levelSelectBtn">Level Select</button>
+                <button class="menu-btn" id="settingsBtn">Settings</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Level Select Screen -->
+    <div id="levelSelect" class="screen">
+        <div class="level-select-container">
+            <h2>Select Level</h2>
+            <div class="levels-grid" id="levelsGrid"></div>
+            <button class="back-btn" id="backToMenuBtn">Back to Menu</button>
+        </div>
+    </div>
+
+    <!-- Settings Screen -->
+    <div id="settings" class="screen">
+        <div class="settings-container">
+            <h2>Settings</h2>
+            <div class="setting-item">
+                <label>Music</label>
+                <button class="toggle-btn" id="musicToggle">ON</button>
+            </div>
+            <div class="setting-item">
+                <label>Sound Effects</label>
+                <button class="toggle-btn" id="sfxToggle">ON</button>
+            </div>
+            <button class="back-btn" id="backFromSettingsBtn">Back</button>
+        </div>
+    </div>
+
+    <!-- Game Screen -->
+    <div id="gameScreen" class="screen">
+        <div class="game-header">
+            <div class="level-info">
+                <h3 id="levelTitle">Level 1</h3>
+                <p id="levelDescription">Description</p>
+            </div>
+            <button class="icon-btn" id="menuBtn">☰</button>
+        </div>
+        
+        <div class="game-stats">
+            <div class="stat-item">
+                <span class="stat-label">Moves</span>
+                <span class="stat-value" id="moveCount">0</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Connected</span>
+                <span class="stat-value" id="connectedCount">0/0</span>
+            </div>
+            <div class="stat-item">
+                <span class="stat-label">Time</span>
+                <span class="stat-value" id="timeCount">0:00</span>
+            </div>
+        </div>
+        
+        <div class="game-container">
+            <canvas id="gameCanvas"></canvas>
+        </div>
+        
+        <div class="game-controls">
+            <button class="control-btn" id="undoBtn">↶ Undo</button>
+            <button class="control-btn" id="resetBtn">⟲ Reset</button>
+            <button class="control-btn" id="hintBtn">💡 Hint</button>
+        </div>
+    </div>
+
+    <!-- Victory Screen -->
+    <div id="victoryScreen" class="screen">
+        <div class="victory-container">
+            <h2 id="victoryTitle">🎉 Level Complete! 🎉</h2>
+            <div id="victoryAnimation"></div>
+            <div class="victory-stats">
+                <div class="victory-stat">
+                    <span class="victory-stat-label">Moves</span>
+                    <span class="victory-stat-value" id="victoryMoves">0</span>
+                </div>
+                <div class="victory-stat">
+                    <span class="victory-stat-label">Time</span>
+                    <span class="victory-stat-value" id="victoryTime">0:00</span>
+                </div>
+                <div class="victory-stat">
+                    <span class="victory-stat-label">Rating</span>
+                    <span class="victory-stat-value" id="victoryRating">⭐⭐⭐</span>
+                </div>
+            </div>
+            <div class="victory-buttons">
+                <button class="menu-btn" id="nextLevelBtn">Next Level →</button>
+                <button class="menu-btn" id="backToLevelsBtn">Level Select</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="levels.js"></script>
+    <script src="game.js"></script>
+</body>
+</html>
