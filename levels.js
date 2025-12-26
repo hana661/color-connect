@@ -15,7 +15,7 @@ const LEVELS = [
             gradient: 'linear-gradient(135deg, #ffe5e5 0%, #ffb3b3 100%)'
         },
         music: 'audio/crimson_garden.mp3',
-        background: 'images/backgrounds/crimson_garden.jpg',
+        background: 'images/backgrounds/garden.jpg',
         dots: [
             { color: '#ff6b6b', positions: [[0, 0], [0, 4]] },
             { color: '#4ecdc4', positions: [[4, 0], [4, 4]] },

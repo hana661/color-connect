@@ -27,15 +27,23 @@ class AudioManager {
 
     // Load music track
     async loadMusic(levelId, url) {
-        return new Promise((resolve, reject) => {
+        return new Promise((resolve) => {
             const audio = new Audio(url);
             audio.loop = true;
             audio.volume = this.musicVolume;
+            
+            const timeout = setTimeout(() => {
+                console.warn(`Music loading timeout: ${url}`);
+                resolve();
+            }, 3000); // 3 second timeout
+            
             audio.addEventListener('canplaythrough', () => {
+                clearTimeout(timeout);
                 this.musicTracks[levelId] = audio;
                 resolve();
             });
             audio.addEventListener('error', () => {
+                clearTimeout(timeout);
                 console.warn(`Could not load music: ${url}`);
                 resolve(); // Resolve anyway to not block game
             });
@@ -175,6 +183,11 @@ class ColorConnectGame {
         this.grid = [];
         this.backgroundImage = null;
         
+        // Environment caching
+        this.environmentCanvas = null;
+        this.environmentCtx = null;
+        this.lastWorldSaturation = -1;
+        
         // Game stats
         this.moveCount = 0;
         this.startTime = 0;
@@ -195,6 +208,20 @@ class ColorConnectGame {
         const maxSize = Math.min(window.innerWidth - 40, window.innerHeight - 250, 600);
         this.canvas.width = maxSize;
         this.canvas.height = maxSize;
+        
+        // Create environment canvas for caching
+        if (this.environmentCanvas) {
+            this.environmentCanvas.width = maxSize;
+            this.environmentCanvas.height = maxSize;
+        } else {
+            this.environmentCanvas = document.createElement('canvas');
+            this.environmentCanvas.width = maxSize;
+            this.environmentCanvas.height = maxSize;
+            this.environmentCtx = this.environmentCanvas.getContext('2d');
+        }
+        
+        // Reset cache when canvas size changes
+        this.lastWorldSaturation = -1;
     }
 
     // Load all assets
@@ -222,8 +249,18 @@ class ColorConnectGame {
     loadImage(url) {
         return new Promise((resolve) => {
             const img = new Image();
-            img.onload = () => resolve(img);
+            
+            const timeout = setTimeout(() => {
+                console.warn(`Image loading timeout: ${url}`);
+                resolve(null);
+            }, 3000); // 3 second timeout
+            
+            img.onload = () => {
+                clearTimeout(timeout);
+                resolve(img);
+            };
             img.onerror = () => {
+                clearTimeout(timeout);
                 console.warn(`Could not load image: ${url}`);
                 resolve(null);
             };
@@ -249,8 +286,9 @@ class ColorConnectGame {
             this.updateStats();
         }, 1000);
         
-        // Update background gradient
-        document.body.style.background = this.level.theme.gradient;
+        // Start with dull, colorless background
+        this.updateWorldColor(0);
+        
         document.getElementById('levelTitle').textContent = this.level.name;
         document.getElementById('levelDescription').textContent = this.level.description;
         
@@ -294,8 +332,151 @@ class ColorConnectGame {
         this.currentLine = null;
         this.particleSystem.particles = [];
         
+        // Reset environment cache to force redraw with new level
+        this.lastWorldSaturation = -1;
+        if (this.environmentCtx) {
+            this.environmentCtx.clearRect(0, 0, this.environmentCanvas.width, this.environmentCanvas.height);
+        }
+        
+        // Force initial environment draw
+        this.drawEnvironmentToCache(0);
+        
         this.updateStats();
         this.startGameLoop();
+    }
+
+    // Update world color based on progress (affects page background landscape)
+    updateWorldColor(progress) {
+        const totalPairs = this.level.dots.length;
+        const colorProgress = Math.min(progress / totalPairs, 1);
+        
+        // Get level-specific landscape colors
+        const landscapes = {
+            0: { // Crimson Garden
+                sky: '#87CEEB',
+                hills: '#9ACD32', 
+                ground: '#90EE90',
+                base: '#228B22',
+                trees: '#228B22',
+                flowers: ['#FF69B4', '#FFD700', '#FF6347']
+            },
+            1: { // Azure Peaks  
+                sky: '#87CEEB',
+                hills: '#7CFC00',
+                ground: '#90EE90', 
+                base: '#228B22',
+                trees: '#228B22',
+                flowers: ['#FF69B4', '#FFD700', '#FF6347']
+            },
+            2: { // Verdant Forest
+                sky: '#98FB98',
+                hills: '#9ACD32',
+                ground: '#228B22',
+                base: '#006400',
+                trees: '#228B22',
+                flowers: ['#FF69B4', '#FFD700', '#FF6347']
+            },
+            3: { // Golden Plains
+                sky: '#FFD700',
+                hills: '#F0E68C',
+                ground: '#DAA520',
+                base: '#B8860B',
+                trees: '#228B22',
+                flowers: ['#FF69B4', '#FFD700', '#FF6347']
+            },
+            4: { // Twilight Maze
+                sky: '#4B0082',
+                hills: '#8A2BE2',
+                ground: '#9370DB',
+                base: '#663399',
+                trees: '#228B22',
+                flowers: ['#FF69B4', '#FFD700', '#FF6347']
+            },
+            5: { // Crystal Cavern
+                sky: '#2F4F4F',
+                hills: '#708090',
+                ground: '#696969',
+                base: '#2F4F4F',
+                trees: '#228B22',
+                flowers: ['#FF69B4', '#FFD700', '#FF6347']
+            },
+            6: { // Prism Valley
+                sky: '#FF69B4',
+                hills: '#DDA0DD',
+                ground: '#DA70D6',
+                base: '#BA55D3',
+                trees: '#228B22',
+                flowers: ['#FF69B4', '#FFD700', '#FF6347']
+            }
+        };
+        
+        const landscape = landscapes[this.level.id] || landscapes[0];
+        
+        // Mix colors from dull to vibrant
+        const mixColor = (dull, vibrant, progress) => {
+            const r1 = parseInt(dull.slice(1, 3), 16);
+            const g1 = parseInt(dull.slice(3, 5), 16);
+            const b1 = parseInt(dull.slice(5, 7), 16);
+            
+            const r2 = parseInt(vibrant.slice(1, 3), 16);
+            const g2 = parseInt(vibrant.slice(3, 5), 16);
+            const b2 = parseInt(vibrant.slice(5, 7), 16);
+            
+            const r = Math.round(r1 + (r2 - r1) * progress);
+            const g = Math.round(g1 + (g2 - g1) * progress);
+            const b = Math.round(b1 + (b2 - b1) * progress);
+            
+            return `%23${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+        };
+        
+        // Create dynamic landscape background with color progression
+        if (colorProgress === 0) {
+            // Completely dull world - all gray
+            document.body.style.background = 'linear-gradient(to bottom, #E0E0E0 0%, #D3D3D3 40%, #C0C0C0 60%, #A9A9A9 100%)';
+            this.updateLandscapeColors('#A9A9A9', '#808080', '#696969', '#A9A9A9', ['#808080', '#808080', '#808080']);
+        } else {
+            // Gradually restore color
+            const sky = mixColor('#E0E0E0', landscape.sky, colorProgress);
+            const hills = mixColor('#D3D3D3', landscape.hills, colorProgress);
+            const ground = mixColor('#C0C0C0', landscape.ground, colorProgress);
+            const base = mixColor('#A9A9A9', landscape.base, colorProgress);
+            
+            // Update page background
+            document.body.style.background = `linear-gradient(to bottom, ${sky.replace('%23', '#')} 0%, ${hills.replace('%23', '#')} 40%, ${ground.replace('%23', '#')} 60%, ${base.replace('%23', '#')} 100%)`;
+            
+            // Update landscape elements
+            const treeColor = mixColor('#808080', landscape.trees, colorProgress);
+            const flowerColors = landscape.flowers.map(color => mixColor('#808080', color, colorProgress));
+            
+            this.updateLandscapeColors(hills, treeColor, ground, base, flowerColors);
+        }
+    }
+
+    // Update the landscape colors dynamically using CSS custom properties
+    updateLandscapeColors(hillColor, treeColor, groundColor, baseColor, flowerColors) {
+        // Update CSS custom properties for dynamic colors
+        document.documentElement.style.setProperty('--hill-color', hillColor.replace('%23', '#'));
+        document.documentElement.style.setProperty('--tree-color', treeColor.replace('%23', '#'));
+        document.documentElement.style.setProperty('--flower-color-1', flowerColors[0].replace('%23', '#'));
+        document.documentElement.style.setProperty('--flower-color-2', flowerColors[1].replace('%23', '#'));
+        document.documentElement.style.setProperty('--flower-color-3', flowerColors[2].replace('%23', '#'));
+    }
+
+    // Mix two colors based on progress (0 = color1, 1 = color2)
+    mixColors(color1, color2, progress) {
+        const r1 = parseInt(color1.slice(1, 3), 16);
+        const g1 = parseInt(color1.slice(3, 5), 16);
+        const b1 = parseInt(color1.slice(5, 7), 16);
+        
+        const r2 = parseInt(color2.slice(1, 3), 16);
+        const g2 = parseInt(color2.slice(3, 5), 16);
+        const b2 = parseInt(color2.slice(5, 7), 16);
+        
+        const r = Math.round(r1 + (r2 - r1) * progress);
+        const g = Math.round(g1 + (g2 - g1) * progress);
+        const b = Math.round(b1 + (b2 - b1) * progress);
+        
+        return `rgb(${r}, ${g}, ${b})`;
     }
 
     // Update stats display
@@ -328,14 +509,23 @@ class ColorConnectGame {
         // Clear canvas
         this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
         
-        // Draw background image if available
-        if (this.backgroundImage) {
-            this.ctx.globalAlpha = 0.15;
-            this.ctx.drawImage(this.backgroundImage, 0, 0, this.canvas.width, this.canvas.height);
-            this.ctx.globalAlpha = 1;
+        // Calculate world saturation based on completed connections
+        const completedPairs = this.lines.filter(line => line.completed).length;
+        const totalPairs = this.level.dots.length;
+        const worldSaturation = completedPairs / totalPairs;
+        
+        // Only redraw environment if saturation changed (prevents shaking)
+        if (Math.abs(worldSaturation - this.lastWorldSaturation) > 0.001 || this.lastWorldSaturation === -1) {
+            this.drawEnvironmentToCache(worldSaturation);
+            this.lastWorldSaturation = worldSaturation;
         }
         
-        // Draw grid
+        // Draw cached environment
+        if (this.environmentCanvas) {
+            this.ctx.drawImage(this.environmentCanvas, 0, 0);
+        }
+        
+        // Draw grid (always subtle and visible)
         this.drawGrid();
         
         // Draw obstacles
@@ -349,11 +539,22 @@ class ColorConnectGame {
             this.drawLine(this.currentLine, true);
         }
         
-        // Draw dots
+        // Draw dots (always colorful so players can see what to connect!)
         this.drawDots();
     }
 
-    // Draw grid
+    // Draw environment to cache canvas (only when saturation changes)
+    drawEnvironmentToCache(worldSaturation) {
+        if (!this.environmentCtx) return;
+        
+        // Clear cache canvas
+        this.environmentCtx.clearRect(0, 0, this.environmentCanvas.width, this.environmentCanvas.height);
+        
+        // Draw environment on cache canvas
+        this.drawEnvironment(this.environmentCtx, this.environmentCanvas.width, this.environmentCanvas.height, worldSaturation);
+    }
+
+    // Draw grid (subtle and doesn't interfere with gameplay)
     drawGrid() {
         this.ctx.strokeStyle = 'rgba(0, 0, 0, 0.1)';
         this.ctx.lineWidth = 1;
@@ -456,7 +657,7 @@ class ColorConnectGame {
         }
     }
 
-    // Draw dots with pulsing animation
+    // Draw dots with pulsing animation - dots are always colorful!
     drawDots() {
         const time = Date.now() / 1000;
         
@@ -464,31 +665,629 @@ class ColorConnectGame {
             const pulse = Math.sin(time * 2 + dot.pairId) * 0.1 + 1;
             const radius = this.cellSize * 0.25 * pulse;
             
-            // Outer glow
+            // Check if this dot's pair is completed
+            const isCompleted = this.lines.some(line => 
+                line.pairId === dot.pairId && line.completed
+            );
+            
+            // Dots are ALWAYS colorful - only glow intensity changes
+            const glowIntensity = isCompleted ? 1.2 : 0.8;
+            
+            // Outer glow (stronger when completed)
             const gradient = this.ctx.createRadialGradient(
                 dot.x, dot.y, 0,
-                dot.x, dot.y, radius * 1.5
+                dot.x, dot.y, radius * (1.5 + (isCompleted ? 0.3 : 0))
             );
+            
             gradient.addColorStop(0, dot.color);
-            gradient.addColorStop(0.5, dot.color + '80');
+            gradient.addColorStop(0.5, dot.color + Math.floor(128 * glowIntensity).toString(16).padStart(2, '0'));
             gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
             
             this.ctx.fillStyle = gradient;
             this.ctx.beginPath();
-            this.ctx.arc(dot.x, dot.y, radius * 1.5, 0, Math.PI * 2);
+            this.ctx.arc(dot.x, dot.y, radius * (1.5 + (isCompleted ? 0.3 : 0)), 0, Math.PI * 2);
             this.ctx.fill();
             
-            // Main dot
+            // Main dot - always full color
             this.ctx.fillStyle = dot.color;
             this.ctx.beginPath();
             this.ctx.arc(dot.x, dot.y, radius, 0, Math.PI * 2);
             this.ctx.fill();
             
-            // Inner highlight
-            this.ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+            // Inner highlight (brighter when completed)
+            const highlightAlpha = isCompleted ? 0.9 : 0.6;
+            this.ctx.fillStyle = `rgba(255, 255, 255, ${highlightAlpha})`;
             this.ctx.beginPath();
             this.ctx.arc(dot.x - radius * 0.3, dot.y - radius * 0.3, radius * 0.4, 0, Math.PI * 2);
             this.ctx.fill();
+        });
+    }
+
+    // Draw background environment based on level theme
+    drawEnvironment(ctx, width, height, worldSaturation) {
+        // Save context
+        ctx.save();
+        
+        // Apply saturation filter based on world progress
+        const saturation = worldSaturation * 100;
+        const brightness = 60 + worldSaturation * 40;
+        ctx.filter = `saturate(${saturation}%) brightness(${brightness}%)`;
+        ctx.globalAlpha = 0.3 + worldSaturation * 0.2;
+        
+        switch(this.level.id) {
+            case 0: // Crimson Garden
+                this.drawGarden(ctx, width, height);
+                break;
+            case 1: // Azure Peaks
+                this.drawMountains(ctx, width, height);
+                break;
+            case 2: // Verdant Forest
+                this.drawForest(ctx, width, height);
+                break;
+            case 3: // Golden Plains
+                this.drawPlains(ctx, width, height);
+                break;
+            case 4: // Twilight Maze
+                this.drawTwilight(ctx, width, height);
+                break;
+            case 5: // Crystal Cavern
+                this.drawCavern(ctx, width, height);
+                break;
+            case 6: // Prism Valley
+                this.drawPrismValley(ctx, width, height);
+                break;
+        }
+        
+        ctx.restore();
+    }
+
+    // Draw garden environment like the reference image
+    drawGarden(ctx, width, height) {
+        // Sky background
+        ctx.fillStyle = '#87CEEB';
+        ctx.fillRect(0, 0, width, height);
+        
+        // Left mountain
+        ctx.fillStyle = '#E0E0E0';
+        ctx.beginPath();
+        ctx.moveTo(0, height * 0.7);
+        ctx.lineTo(width * 0.15, height * 0.3);
+        ctx.lineTo(width * 0.3, height * 0.7);
+        ctx.closePath();
+        ctx.fill();
+        
+        // Left mountain snow cap
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.moveTo(width * 0.1, height * 0.4);
+        ctx.lineTo(width * 0.15, height * 0.3);
+        ctx.lineTo(width * 0.2, height * 0.4);
+        ctx.closePath();
+        ctx.fill();
+        
+        // Right mountain
+        ctx.fillStyle = '#E0E0E0';
+        ctx.beginPath();
+        ctx.moveTo(width * 0.7, height * 0.7);
+        ctx.lineTo(width * 0.85, height * 0.35);
+        ctx.lineTo(width, height * 0.7);
+        ctx.closePath();
+        ctx.fill();
+        
+        // Right mountain snow cap
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.moveTo(width * 0.8, height * 0.45);
+        ctx.lineTo(width * 0.85, height * 0.35);
+        ctx.lineTo(width * 0.9, height * 0.45);
+        ctx.closePath();
+        ctx.fill();
+        
+        // Green hills/ground
+        ctx.fillStyle = '#90EE90';
+        ctx.fillRect(0, height * 0.7, width, height * 0.3);
+        
+        // Left side rolling hills
+        ctx.fillStyle = '#7CFC00';
+        ctx.beginPath();
+        ctx.moveTo(0, height * 0.7);
+        ctx.quadraticCurveTo(width * 0.15, height * 0.6, width * 0.3, height * 0.7);
+        ctx.lineTo(width * 0.3, height);
+        ctx.lineTo(0, height);
+        ctx.closePath();
+        ctx.fill();
+        
+        // Right side rolling hills
+        ctx.fillStyle = '#7CFC00';
+        ctx.beginPath();
+        ctx.moveTo(width * 0.7, height * 0.7);
+        ctx.quadraticCurveTo(width * 0.85, height * 0.6, width, height * 0.7);
+        ctx.lineTo(width, height);
+        ctx.lineTo(width * 0.7, height);
+        ctx.closePath();
+        ctx.fill();
+        
+        // Left side trees
+        ctx.fillStyle = '#228B22';
+        ctx.beginPath();
+        ctx.arc(width * 0.1, height * 0.65, 15, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.beginPath();
+        ctx.arc(width * 0.2, height * 0.68, 12, 0, Math.PI * 2);
+        ctx.fill();
+        
+        // Right side trees
+        ctx.fillStyle = '#228B22';
+        ctx.beginPath();
+        ctx.arc(width * 0.8, height * 0.67, 14, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.beginPath();
+        ctx.arc(width * 0.9, height * 0.69, 11, 0, Math.PI * 2);
+        ctx.fill();
+        
+        // Left side flowers
+        ctx.fillStyle = '#FF69B4';
+        ctx.beginPath();
+        ctx.arc(width * 0.05, height * 0.8, 8, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.fillStyle = '#FF1493';
+        ctx.beginPath();
+        ctx.arc(width * 0.25, height * 0.85, 6, 0, Math.PI * 2);
+        ctx.fill();
+        
+        // Right side flowers
+        ctx.fillStyle = '#FF69B4';
+        ctx.beginPath();
+        ctx.arc(width * 0.75, height * 0.82, 7, 0, Math.PI * 2);
+        ctx.fill();
+        
+        ctx.fillStyle = '#FF1493';
+        ctx.beginPath();
+        ctx.arc(width * 0.95, height * 0.87, 6, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Draw mountain environment like the reference image
+    drawMountains(ctx, width, height) {
+        // Sky background
+        ctx.fillStyle = '#87CEEB';
+        ctx.fillRect(0, 0, width, height);
+        
+        // Left mountain range
+        ctx.fillStyle = '#D3D3D3';
+        ctx.beginPath();
+        ctx.moveTo(0, height * 0.8);
+        ctx.lineTo(width * 0.12, height * 0.4);
+        ctx.lineTo(width * 0.25, height * 0.6);
+        ctx.lineTo(width * 0.35, height * 0.8);
+        ctx.closePath();
+        ctx.fill();
+        
+        // Left mountain snow caps
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.moveTo(width * 0.08, height * 0.5);
+        ctx.lineTo(width * 0.12, height * 0.4);
+        ctx.lineTo(width * 0.16, height * 0.5);
+        ctx.closePath();
+        ctx.fill();
+        
+        // Right mountain range
+        ctx.fillStyle = '#D3D3D3';
+        ctx.beginPath();
+        ctx.moveTo(width * 0.65, height * 0.8);
+        ctx.lineTo(width * 0.75, height * 0.5);
+        ctx.lineTo(width * 0.88, height * 0.35);
+        ctx.lineTo(width, height * 0.8);
+        ctx.closePath();
+        ctx.fill();
+        
+        // Right mountain snow caps
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.moveTo(width * 0.84, height * 0.45);
+        ctx.lineTo(width * 0.88, height * 0.35);
+        ctx.lineTo(width * 0.92, height * 0.45);
+        ctx.closePath();
+        ctx.fill();
+        
+        // Green ground
+        ctx.fillStyle = '#90EE90';
+        ctx.fillRect(0, height * 0.8, width, height * 0.2);
+        
+        // Left side forest
+        ctx.fillStyle = '#228B22';
+        for (let i = 0; i < 3; i++) {
+            ctx.beginPath();
+            ctx.arc(width * (0.05 + i * 0.08), height * 0.75, 10 + i * 2, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        
+        // Right side forest
+        ctx.fillStyle = '#228B22';
+        for (let i = 0; i < 3; i++) {
+            ctx.beginPath();
+            ctx.arc(width * (0.75 + i * 0.08), height * 0.77, 9 + i * 2, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    }
+
+    // Draw forest environment (only on sides of grid)
+    drawForest(ctx, width, height) {
+        const gridLeft = this.padding;
+        const gridRight = width - this.padding;
+        
+        // Sky (full background)
+        ctx.fillStyle = '#98FB98';
+        ctx.fillRect(0, 0, width, height * 0.3);
+        
+        // Forest background (full)
+        ctx.fillStyle = '#228B22';
+        ctx.fillRect(0, height * 0.3, width, height * 0.7);
+        
+        // Left side trees
+        const leftTreePositions = [
+            { x: width * 0.05, height: 80, width: 20 },
+            { x: width * 0.12, height: 100, width: 25 },
+            { x: width * 0.08, height: 70, width: 15 }
+        ];
+        
+        leftTreePositions.forEach(tree => {
+            if (tree.x < gridLeft - 15) {
+                // Trunk
+                ctx.fillStyle = '#8B4513';
+                ctx.fillRect(tree.x - tree.width/4, height * 0.8 - tree.height * 0.3, tree.width/2, tree.height * 0.3);
+                
+                // Crown
+                ctx.fillStyle = '#006400';
+                ctx.beginPath();
+                ctx.arc(tree.x, height * 0.8 - tree.height * 0.6, tree.width, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        });
+        
+        // Right side trees
+        const rightTreePositions = [
+            { x: width * 0.88, height: 90, width: 22 },
+            { x: width * 0.95, height: 85, width: 18 },
+            { x: width * 0.92, height: 75, width: 20 }
+        ];
+        
+        rightTreePositions.forEach(tree => {
+            if (tree.x > gridRight + 15) {
+                // Trunk
+                ctx.fillStyle = '#8B4513';
+                ctx.fillRect(tree.x - tree.width/4, height * 0.8 - tree.height * 0.3, tree.width/2, tree.height * 0.3);
+                
+                // Crown
+                ctx.fillStyle = '#228B22';
+                ctx.beginPath();
+                ctx.arc(tree.x, height * 0.8 - tree.height * 0.6, tree.width, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        });
+        
+        // Left side bushes
+        const leftBushes = [
+            { x: width * 0.03, y: height * 0.87 },
+            { x: width * 0.15, y: height * 0.9 }
+        ];
+        
+        leftBushes.forEach(bush => {
+            if (bush.x < gridLeft - 10) {
+                ctx.fillStyle = '#32CD32';
+                ctx.beginPath();
+                ctx.arc(bush.x, bush.y, 12, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        });
+        
+        // Right side bushes
+        const rightBushes = [
+            { x: width * 0.85, y: height * 0.88 },
+            { x: width * 0.97, y: height * 0.91 }
+        ];
+        
+        rightBushes.forEach(bush => {
+            if (bush.x > gridRight + 10) {
+                ctx.fillStyle = '#32CD32';
+                ctx.beginPath();
+                ctx.arc(bush.x, bush.y, 12, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        });
+    }
+
+    // Draw plains environment (only on sides of grid)
+    drawPlains(ctx, width, height) {
+        const gridLeft = this.padding;
+        const gridRight = width - this.padding;
+        
+        // Sky (full background)
+        const skyGradient = ctx.createLinearGradient(0, 0, 0, height * 0.6);
+        skyGradient.addColorStop(0, '#FFD700');
+        skyGradient.addColorStop(1, '#FFF8DC');
+        ctx.fillStyle = skyGradient;
+        ctx.fillRect(0, 0, width, height * 0.6);
+        
+        // Rolling hills (full background)
+        ctx.fillStyle = '#DAA520';
+        ctx.beginPath();
+        ctx.moveTo(0, height * 0.6);
+        ctx.lineTo(width * 0.2, height * 0.65);
+        ctx.lineTo(width * 0.4, height * 0.58);
+        ctx.lineTo(width * 0.6, height * 0.62);
+        ctx.lineTo(width * 0.8, height * 0.59);
+        ctx.lineTo(width, height * 0.63);
+        ctx.lineTo(width, height);
+        ctx.lineTo(0, height);
+        ctx.closePath();
+        ctx.fill();
+        
+        // Left side wheat/grass
+        const leftGrass = [
+            { x: width * 0.05, y: height * 0.75 },
+            { x: width * 0.08, y: height * 0.8 },
+            { x: width * 0.12, y: height * 0.77 },
+            { x: width * 0.15, y: height * 0.82 }
+        ];
+        
+        leftGrass.forEach(grass => {
+            if (grass.x < gridLeft - 10) {
+                ctx.strokeStyle = '#B8860B';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(grass.x, grass.y);
+                ctx.lineTo(grass.x + 2, grass.y - 15);
+                ctx.stroke();
+            }
+        });
+        
+        // Right side wheat/grass
+        const rightGrass = [
+            { x: width * 0.85, y: height * 0.78 },
+            { x: width * 0.88, y: height * 0.75 },
+            { x: width * 0.92, y: height * 0.81 },
+            { x: width * 0.95, y: height * 0.79 }
+        ];
+        
+        rightGrass.forEach(grass => {
+            if (grass.x > gridRight + 10) {
+                ctx.strokeStyle = '#B8860B';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(grass.x, grass.y);
+                ctx.lineTo(grass.x - 2, grass.y - 15);
+                ctx.stroke();
+            }
+        });
+        
+        // Sun (positioned away from grid)
+        ctx.fillStyle = '#FFD700';
+        ctx.beginPath();
+        ctx.arc(width * 0.85, height * 0.2, 25, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Draw twilight environment (only on sides of grid)
+    drawTwilight(ctx, width, height) {
+        const gridLeft = this.padding;
+        const gridRight = width - this.padding;
+        
+        // Twilight sky (full background)
+        const skyGradient = ctx.createLinearGradient(0, 0, 0, height * 0.7);
+        skyGradient.addColorStop(0, '#4B0082');
+        skyGradient.addColorStop(0.5, '#8A2BE2');
+        skyGradient.addColorStop(1, '#DDA0DD');
+        ctx.fillStyle = skyGradient;
+        ctx.fillRect(0, 0, width, height * 0.7);
+        
+        // Ground (full background)
+        ctx.fillStyle = '#2F4F4F';
+        ctx.fillRect(0, height * 0.7, width, height * 0.3);
+        
+        // Stars (only on sides)
+        ctx.fillStyle = '#FFFFFF';
+        const leftStars = [
+            { x: width * 0.05, y: height * 0.15 },
+            { x: width * 0.12, y: height * 0.25 },
+            { x: width * 0.08, y: height * 0.35 }
+        ];
+        
+        leftStars.forEach(star => {
+            if (star.x < gridLeft - 20) {
+                ctx.beginPath();
+                ctx.arc(star.x, star.y, 1, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        });
+        
+        const rightStars = [
+            { x: width * 0.88, y: height * 0.18 },
+            { x: width * 0.95, y: height * 0.28 },
+            { x: width * 0.92, y: height * 0.38 }
+        ];
+        
+        rightStars.forEach(star => {
+            if (star.x > gridRight + 20) {
+                ctx.beginPath();
+                ctx.arc(star.x, star.y, 1, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        });
+        
+        // Moon (positioned away from grid)
+        ctx.fillStyle = '#F0F8FF';
+        ctx.beginPath();
+        ctx.arc(width * 0.15, height * 0.2, 20, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Draw cavern environment (only on sides of grid)
+    drawCavern(ctx, width, height) {
+        const gridLeft = this.padding;
+        const gridRight = width - this.padding;
+        
+        // Dark cavern background (full)
+        const caveGradient = ctx.createRadialGradient(width/2, height/2, 0, width/2, height/2, width/2);
+        caveGradient.addColorStop(0, '#2F4F4F');
+        caveGradient.addColorStop(1, '#000000');
+        ctx.fillStyle = caveGradient;
+        ctx.fillRect(0, 0, width, height);
+        
+        // Left side crystals
+        const leftCrystals = [
+            { x: width * 0.05, y: height * 0.8, size: 8, color: '#00FFFF' },
+            { x: width * 0.12, y: height * 0.85, size: 12, color: '#FF00FF' },
+            { x: width * 0.08, y: height * 0.9, size: 10, color: '#00FF00' }
+        ];
+        
+        leftCrystals.forEach(crystal => {
+            if (crystal.x < gridLeft - 15) {
+                ctx.fillStyle = crystal.color;
+                ctx.beginPath();
+                ctx.moveTo(crystal.x, crystal.y);
+                ctx.lineTo(crystal.x - crystal.size/2, crystal.y + crystal.size);
+                ctx.lineTo(crystal.x + crystal.size/2, crystal.y + crystal.size);
+                ctx.closePath();
+                ctx.fill();
+            }
+        });
+        
+        // Right side crystals
+        const rightCrystals = [
+            { x: width * 0.88, y: height * 0.82, size: 10, color: '#FFFF00' },
+            { x: width * 0.95, y: height * 0.87, size: 9, color: '#00FFFF' },
+            { x: width * 0.92, y: height * 0.92, size: 11, color: '#FF00FF' }
+        ];
+        
+        rightCrystals.forEach(crystal => {
+            if (crystal.x > gridRight + 15) {
+                ctx.fillStyle = crystal.color;
+                ctx.beginPath();
+                ctx.moveTo(crystal.x, crystal.y);
+                ctx.lineTo(crystal.x - crystal.size/2, crystal.y + crystal.size);
+                ctx.lineTo(crystal.x + crystal.size/2, crystal.y + crystal.size);
+                ctx.closePath();
+                ctx.fill();
+            }
+        });
+        
+        // Stalactites on sides
+        ctx.fillStyle = '#696969';
+        
+        // Left stalactites
+        const leftStalactites = [
+            { x: width * 0.07, length: 25 },
+            { x: width * 0.14, length: 30 }
+        ];
+        
+        leftStalactites.forEach(stal => {
+            if (stal.x < gridLeft - 10) {
+                ctx.beginPath();
+                ctx.moveTo(stal.x - 5, 0);
+                ctx.lineTo(stal.x, stal.length);
+                ctx.lineTo(stal.x + 5, 0);
+                ctx.closePath();
+                ctx.fill();
+            }
+        });
+        
+        // Right stalactites
+        const rightStalactites = [
+            { x: width * 0.86, length: 28 },
+            { x: width * 0.93, length: 22 }
+        ];
+        
+        rightStalactites.forEach(stal => {
+            if (stal.x > gridRight + 10) {
+                ctx.beginPath();
+                ctx.moveTo(stal.x - 5, 0);
+                ctx.lineTo(stal.x, stal.length);
+                ctx.lineTo(stal.x + 5, 0);
+                ctx.closePath();
+                ctx.fill();
+            }
+        });
+    }
+
+    // Draw prism valley environment (only on sides of grid)
+    drawPrismValley(ctx, width, height) {
+        const gridLeft = this.padding;
+        const gridRight = width - this.padding;
+        
+        // Rainbow sky (full background)
+        const colors = ['#FF0000', '#FF7F00', '#FFFF00', '#00FF00', '#0000FF', '#4B0082', '#9400D3'];
+        const bandHeight = height * 0.6 / colors.length;
+        
+        colors.forEach((color, index) => {
+            ctx.fillStyle = color;
+            ctx.fillRect(0, index * bandHeight, width, bandHeight);
+        });
+        
+        // Crystalline ground (full background)
+        ctx.fillStyle = '#E6E6FA';
+        ctx.fillRect(0, height * 0.6, width, height * 0.4);
+        
+        // Left side rainbow crystals
+        const leftCrystals = [
+            { x: width * 0.05, y: height * 0.75, size: 12, color: '#FF0000' },
+            { x: width * 0.12, y: height * 0.82, size: 15, color: '#00FF00' },
+            { x: width * 0.08, y: height * 0.88, size: 10, color: '#0000FF' }
+        ];
+        
+        leftCrystals.forEach(crystal => {
+            if (crystal.x < gridLeft - 15) {
+                ctx.fillStyle = crystal.color;
+                ctx.beginPath();
+                ctx.moveTo(crystal.x, crystal.y - crystal.size);
+                ctx.lineTo(crystal.x - crystal.size/2, crystal.y);
+                ctx.lineTo(crystal.x + crystal.size/2, crystal.y);
+                ctx.closePath();
+                ctx.fill();
+                
+                // Crystal reflection
+                ctx.globalAlpha = 0.3;
+                ctx.beginPath();
+                ctx.moveTo(crystal.x, crystal.y);
+                ctx.lineTo(crystal.x - crystal.size/4, crystal.y + crystal.size/2);
+                ctx.lineTo(crystal.x + crystal.size/4, crystal.y + crystal.size/2);
+                ctx.closePath();
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
+        });
+        
+        // Right side rainbow crystals
+        const rightCrystals = [
+            { x: width * 0.88, y: height * 0.78, size: 14, color: '#FF7F00' },
+            { x: width * 0.95, y: height * 0.85, size: 11, color: '#9400D3' },
+            { x: width * 0.92, y: height * 0.91, size: 13, color: '#FFFF00' }
+        ];
+        
+        rightCrystals.forEach(crystal => {
+            if (crystal.x > gridRight + 15) {
+                ctx.fillStyle = crystal.color;
+                ctx.beginPath();
+                ctx.moveTo(crystal.x, crystal.y - crystal.size);
+                ctx.lineTo(crystal.x - crystal.size/2, crystal.y);
+                ctx.lineTo(crystal.x + crystal.size/2, crystal.y);
+                ctx.closePath();
+                ctx.fill();
+                
+                // Crystal reflection
+                ctx.globalAlpha = 0.3;
+                ctx.beginPath();
+                ctx.moveTo(crystal.x, crystal.y);
+                ctx.lineTo(crystal.x - crystal.size/4, crystal.y + crystal.size/2);
+                ctx.lineTo(crystal.x + crystal.size/4, crystal.y + crystal.size/2);
+                ctx.closePath();
+                ctx.fill();
+                ctx.globalAlpha = 1;
+            }
         });
     }
 
@@ -606,6 +1405,10 @@ class ColorConnectGame {
                     });
                     this.currentLine.completed = true;
                     this.lines.push(this.currentLine);
+                    
+                    // Update world color as more connections are made
+                    const completedPairs = this.lines.filter(l => l.completed).length;
+                    this.updateWorldColor(completedPairs);
                     
                     // Create particles
                     this.particleSystem.createParticles(targetDot.x, targetDot.y, targetDot.color, 30);
@@ -727,6 +1530,11 @@ class ColorConnectGame {
     undo() {
         if (this.history.length > 0) {
             this.lines = this.history.pop();
+            
+            // Update world color based on current connections
+            const completedPairs = this.lines.filter(l => l.completed).length;
+            this.updateWorldColor(completedPairs);
+            
             this.updateStats();
             this.audioManager.playSound('click');
         }
@@ -741,6 +1549,10 @@ class ColorConnectGame {
         this.moveCount = 0;
         this.startTime = Date.now();
         this.elapsedTime = 0;
+        
+        // Reset world to dull state
+        this.updateWorldColor(0);
+        
         this.updateStats();
         this.audioManager.playSound('click');
     }
@@ -748,23 +1560,32 @@ class ColorConnectGame {
     // Show hint
     showHint() {
         // Find first incomplete pair
-        const incompletePair = this.level.dots.find((pair, index) => {
-            return !this.lines.some(line => line.pairId === index && line.completed);
-        });
+        let incompletePairIndex = -1;
+        for (let i = 0; i < this.level.dots.length; i++) {
+            const hasCompletedLine = this.lines.some(line => line.pairId === i && line.completed);
+            if (!hasCompletedLine) {
+                incompletePairIndex = i;
+                break;
+            }
+        }
         
-        if (incompletePair) {
-            // Flash the dots
-            const pairDots = this.dots.filter(d => d.pairId === this.level.dots.indexOf(incompletePair));
+        if (incompletePairIndex !== -1) {
+            // Get the dots for this pair
+            const pairDots = this.dots.filter(d => d.pairId === incompletePairIndex);
+            
+            // Flash the dots with particles
             let flashCount = 0;
             const flashInterval = setInterval(() => {
                 pairDots.forEach(dot => {
-                    this.particleSystem.createParticles(dot.x, dot.y, dot.color, 3);
+                    this.particleSystem.createParticles(dot.x, dot.y, dot.color, 8);
                 });
+                this.audioManager.playSound('click');
                 flashCount++;
-                if (flashCount >= 3) clearInterval(flashInterval);
-            }, 300);
-            
-            this.audioManager.playSound('click');
+                if (flashCount >= 4) clearInterval(flashInterval);
+            }, 400);
+        } else {
+            // All pairs connected
+            this.audioManager.playSound('complete');
         }
     }
 
@@ -898,13 +1719,13 @@ window.addEventListener('load', async () => {
     // Initialize game
     game = new ColorConnectGame();
     
-    // Load all assets
-    await game.loadAssets();
+    // Load all assets (don't wait for them to complete)
+    game.loadAssets().catch(e => console.warn('Asset loading failed:', e));
     
-    // Hide loading screen
+    // Hide loading screen after a short delay
     setTimeout(() => {
         showScreen('mainMenu');
-    }, 1500);
+    }, 1000);
     
     // Main menu buttons
     document.getElementById('startBtn').addEventListener('click', () => {
