@@ -175,7 +175,7 @@ class ColorConnectGame {
         this.ctx = this.canvas.getContext('2d');
         this.level = null;
         this.cellSize = 0;
-        this.padding = 20;
+        this.padding = 80;
         this.dots = [];
         this.lines = [];
         this.currentLine = null;
@@ -205,8 +205,9 @@ class ColorConnectGame {
 
     // Setup canvas size
     setupCanvas() {
-        const maxSize = Math.min(window.innerWidth - 40, window.innerHeight - 250, 600);
+        const maxSize = Math.min(window.innerWidth - 40, window.innerHeight - 200, 700);
         this.canvas.width = maxSize;
+        this.canvas.height = maxSize;
         this.canvas.height = maxSize;
         
         // Create environment canvas for caching
@@ -520,10 +521,13 @@ class ColorConnectGame {
             this.lastWorldSaturation = worldSaturation;
         }
         
-        // Draw cached environment
+        // Draw cached environment as background (visible around the grid)
         if (this.environmentCanvas) {
             this.ctx.drawImage(this.environmentCanvas, 0, 0);
         }
+        
+        // Draw game area background (semi-transparent overlay over the landscape)
+        this.drawGameAreaBackground();
         
         // Draw grid (always subtle and visible)
         this.drawGrid();
@@ -541,6 +545,28 @@ class ColorConnectGame {
         
         // Draw dots (always colorful so players can see what to connect!)
         this.drawDots();
+    }
+
+    // Draw semi-transparent background for the game area
+    drawGameAreaBackground() {
+        const gameAreaX = this.padding;
+        const gameAreaY = this.padding;
+        const gameAreaWidth = this.canvas.width - this.padding * 2;
+        const gameAreaHeight = this.canvas.height - this.padding * 2;
+        
+        // Draw more transparent background so landscape shows through
+        this.ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+        this.ctx.fillRect(gameAreaX, gameAreaY, gameAreaWidth, gameAreaHeight);
+        
+        // Add subtle rounded border around the game area
+        this.ctx.strokeStyle = 'rgba(0, 0, 0, 0.2)';
+        this.ctx.lineWidth = 2;
+        this.ctx.strokeRect(gameAreaX, gameAreaY, gameAreaWidth, gameAreaHeight);
+        
+        // Add inner highlight for depth
+        this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+        this.ctx.lineWidth = 1;
+        this.ctx.strokeRect(gameAreaX + 1, gameAreaY + 1, gameAreaWidth - 2, gameAreaHeight - 2);
     }
 
     // Draw environment to cache canvas (only when saturation changes)
@@ -708,145 +734,415 @@ class ColorConnectGame {
         // Save context
         ctx.save();
         
-        // Apply saturation filter based on world progress
-        const saturation = worldSaturation * 100;
-        const brightness = 60 + worldSaturation * 40;
-        ctx.filter = `saturate(${saturation}%) brightness(${brightness}%)`;
-        ctx.globalAlpha = 0.3 + worldSaturation * 0.2;
-        
-        switch(this.level.id) {
-            case 0: // Crimson Garden
-                this.drawGarden(ctx, width, height);
-                break;
-            case 1: // Azure Peaks
-                this.drawMountains(ctx, width, height);
-                break;
-            case 2: // Verdant Forest
-                this.drawForest(ctx, width, height);
-                break;
-            case 3: // Golden Plains
-                this.drawPlains(ctx, width, height);
-                break;
-            case 4: // Twilight Maze
-                this.drawTwilight(ctx, width, height);
-                break;
-            case 5: // Crystal Cavern
-                this.drawCavern(ctx, width, height);
-                break;
-            case 6: // Prism Valley
-                this.drawPrismValley(ctx, width, height);
-                break;
+        // Apply grayscale filter that gradually reduces as colors are connected
+        const grayAmount = 1 - worldSaturation;
+        if (grayAmount > 0.01) {
+            const grayscalePercent = Math.round(grayAmount * 100);
+            const brightnessPercent = Math.round(70 + worldSaturation * 30);
+            ctx.filter = `grayscale(${grayscalePercent}%) brightness(${brightnessPercent}%)`;
+        } else {
+            ctx.filter = 'none';
         }
+        
+        // Draw landscape behind the grid that restores color progressively
+        this.drawLandscapeBehindGrid(ctx, width, height, worldSaturation);
+        
+        // Update full screen background
+        this.updateFullScreenBackground(worldSaturation);
         
         ctx.restore();
     }
 
-    // Draw garden environment like the reference image
-    drawGarden(ctx, width, height) {
-        // Sky background
-        ctx.fillStyle = '#87CEEB';
+    // Draw beautiful landscape behind the grid
+    drawLandscapeBehindGrid(ctx, width, height, worldSaturation) {
+        const levelThemes = {
+            0: { // Crimson Garden
+                sky: '#87CEEB',
+                hills: '#32CD32',
+                trees: '#228B22',
+                flowers: ['#FF69B4', '#FFD700', '#FF6347', '#9370DB', '#00CED1']
+            },
+            1: { // Azure Peaks
+                sky: '#87CEEB',
+                hills: '#4169E1',
+                trees: '#228B22',
+                flowers: ['#FF69B4', '#FFD700', '#FF6347', '#9370DB', '#00CED1']
+            },
+            2: { // Verdant Forest
+                sky: '#98FB98',
+                hills: '#228B22',
+                trees: '#006400',
+                flowers: ['#FF69B4', '#FFD700', '#FF6347', '#9370DB', '#00CED1']
+            },
+            3: { // Golden Plains
+                sky: '#FFD700',
+                hills: '#DAA520',
+                trees: '#228B22',
+                flowers: ['#FF8C00', '#FFD700', '#FF6347', '#9370DB', '#00CED1']
+            },
+            4: { // Twilight Maze
+                sky: '#4B0082',
+                hills: '#8B008B',
+                trees: '#2F4F4F',
+                flowers: ['#FF69B4', '#9370DB', '#00CED1', '#FFD700', '#FF6347']
+            },
+            5: { // Crystal Cavern
+                sky: '#00CED1',
+                hills: '#20B2AA',
+                trees: '#008B8B',
+                flowers: ['#00FFFF', '#FF69B4', '#9370DB', '#FFD700', '#FF6347']
+            },
+            6: { // Prism Valley
+                sky: '#FF69B4',
+                hills: '#DA70D6',
+                trees: '#228B22',
+                flowers: ['#FF1493', '#FFD700', '#00CED1', '#9370DB', '#32CD32']
+            }
+        };
+
+        const theme = levelThemes[this.level.id] || levelThemes[0];
+        
+        // Sky gradient
+        const skyGradient = ctx.createLinearGradient(0, 0, 0, height * 0.6);
+        skyGradient.addColorStop(0, theme.sky);
+        skyGradient.addColorStop(1, this.lightenColor(theme.hills, 0.3));
+        ctx.fillStyle = skyGradient;
         ctx.fillRect(0, 0, width, height);
         
-        // Left mountain
-        ctx.fillStyle = '#E0E0E0';
-        ctx.beginPath();
-        ctx.moveTo(0, height * 0.7);
-        ctx.lineTo(width * 0.15, height * 0.3);
-        ctx.lineTo(width * 0.3, height * 0.7);
-        ctx.closePath();
-        ctx.fill();
-        
-        // Left mountain snow cap
+        // Fluffy clouds
         ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.moveTo(width * 0.1, height * 0.4);
-        ctx.lineTo(width * 0.15, height * 0.3);
-        ctx.lineTo(width * 0.2, height * 0.4);
-        ctx.closePath();
-        ctx.fill();
+        this.drawCloud(ctx, width * 0.15, height * 0.1, 20);
+        this.drawCloud(ctx, width * 0.7, height * 0.15, 25);
+        this.drawCloud(ctx, width * 0.9, height * 0.08, 18);
         
-        // Right mountain
-        ctx.fillStyle = '#E0E0E0';
+        // Rolling hills in background
+        ctx.fillStyle = theme.hills;
         ctx.beginPath();
-        ctx.moveTo(width * 0.7, height * 0.7);
-        ctx.lineTo(width * 0.85, height * 0.35);
-        ctx.lineTo(width, height * 0.7);
-        ctx.closePath();
-        ctx.fill();
-        
-        // Right mountain snow cap
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.moveTo(width * 0.8, height * 0.45);
-        ctx.lineTo(width * 0.85, height * 0.35);
-        ctx.lineTo(width * 0.9, height * 0.45);
-        ctx.closePath();
-        ctx.fill();
-        
-        // Green hills/ground
-        ctx.fillStyle = '#90EE90';
-        ctx.fillRect(0, height * 0.7, width, height * 0.3);
-        
-        // Left side rolling hills
-        ctx.fillStyle = '#7CFC00';
-        ctx.beginPath();
-        ctx.moveTo(0, height * 0.7);
-        ctx.quadraticCurveTo(width * 0.15, height * 0.6, width * 0.3, height * 0.7);
-        ctx.lineTo(width * 0.3, height);
+        ctx.moveTo(0, height * 0.6);
+        ctx.quadraticCurveTo(width * 0.25, height * 0.5, width * 0.5, height * 0.55);
+        ctx.quadraticCurveTo(width * 0.75, height * 0.6, width, height * 0.5);
+        ctx.lineTo(width, height);
         ctx.lineTo(0, height);
         ctx.closePath();
         ctx.fill();
         
-        // Right side rolling hills
-        ctx.fillStyle = '#7CFC00';
+        // Closer hills
+        ctx.fillStyle = this.darkenColor(theme.hills, 0.1);
         ctx.beginPath();
-        ctx.moveTo(width * 0.7, height * 0.7);
-        ctx.quadraticCurveTo(width * 0.85, height * 0.6, width, height * 0.7);
+        ctx.moveTo(0, height * 0.75);
+        ctx.quadraticCurveTo(width * 0.3, height * 0.65, width * 0.6, height * 0.7);
+        ctx.quadraticCurveTo(width * 0.8, height * 0.75, width, height * 0.65);
         ctx.lineTo(width, height);
-        ctx.lineTo(width * 0.7, height);
+        ctx.lineTo(0, height);
         ctx.closePath();
         ctx.fill();
         
-        // Left side trees
-        ctx.fillStyle = '#228B22';
-        ctx.beginPath();
-        ctx.arc(width * 0.1, height * 0.65, 15, 0, Math.PI * 2);
-        ctx.fill();
+        // Trees scattered around (avoiding the grid area)
+        const gridLeft = this.padding;
+        const gridRight = width - this.padding;
+        const gridTop = this.padding;
+        const gridBottom = height - this.padding;
         
-        ctx.beginPath();
-        ctx.arc(width * 0.2, height * 0.68, 12, 0, Math.PI * 2);
-        ctx.fill();
+        // Left side trees
+        this.drawTree(ctx, width * 0.08, height * 0.7, 20, theme.trees);
+        this.drawTree(ctx, width * 0.15, height * 0.65, 25, theme.trees);
+        this.drawTree(ctx, width * 0.22, height * 0.72, 18, theme.trees);
         
         // Right side trees
+        this.drawTree(ctx, width * 0.78, height * 0.68, 22, theme.trees);
+        this.drawTree(ctx, width * 0.85, height * 0.63, 28, theme.trees);
+        this.drawTree(ctx, width * 0.92, height * 0.75, 16, theme.trees);
+        
+        // Top area trees (above grid)
+        if (gridTop > 50) {
+            this.drawTree(ctx, width * 0.4, height * 0.15, 15, theme.trees);
+            this.drawTree(ctx, width * 0.6, height * 0.12, 18, theme.trees);
+        }
+        
+        // Bottom area trees (below grid)
+        if (gridBottom < height - 50) {
+            this.drawTree(ctx, width * 0.35, height * 0.88, 20, theme.trees);
+            this.drawTree(ctx, width * 0.65, height * 0.85, 24, theme.trees);
+        }
+        
+        // Colorful flowers scattered around (avoiding grid area)
+        const flowerPositions = [
+            { x: width * 0.05, y: height * 0.85, color: theme.flowers[0] },
+            { x: width * 0.12, y: height * 0.9, color: theme.flowers[1] },
+            { x: width * 0.18, y: height * 0.82, color: theme.flowers[2] },
+            { x: width * 0.82, y: height * 0.87, color: theme.flowers[3] },
+            { x: width * 0.88, y: height * 0.92, color: theme.flowers[4] },
+            { x: width * 0.95, y: height * 0.8, color: theme.flowers[0] },
+            // Top flowers (if space available)
+            { x: width * 0.25, y: height * 0.25, color: theme.flowers[1] },
+            { x: width * 0.75, y: height * 0.2, color: theme.flowers[2] },
+            // Bottom flowers (if space available)
+            { x: width * 0.3, y: height * 0.95, color: theme.flowers[3] },
+            { x: width * 0.7, y: height * 0.93, color: theme.flowers[4] }
+        ];
+        
+        flowerPositions.forEach(flower => {
+            // Only draw flowers that don't overlap with grid area
+            if ((flower.x < gridLeft - 20 || flower.x > gridRight + 20) ||
+                (flower.y < gridTop - 20 || flower.y > gridBottom + 20)) {
+                this.drawFlower(ctx, flower.x, flower.y, flower.color, 6);
+            }
+        });
+    }
+
+    // Helper method to draw a cloud
+    drawCloud(ctx, x, y, size) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.globalAlpha = 0.8;
+        ctx.beginPath();
+        ctx.arc(x, y, size, 0, Math.PI * 2);
+        ctx.arc(x + size * 0.6, y, size * 0.8, 0, Math.PI * 2);
+        ctx.arc(x - size * 0.6, y, size * 0.8, 0, Math.PI * 2);
+        ctx.arc(x + size * 0.3, y - size * 0.5, size * 0.6, 0, Math.PI * 2);
+        ctx.arc(x - size * 0.3, y - size * 0.5, size * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+    }
+
+    // Helper method to draw a tree
+    drawTree(ctx, x, y, size, treeColor) {
+        // Tree trunk
+        ctx.fillStyle = '#8B4513';
+        ctx.fillRect(x - size * 0.1, y, size * 0.2, size * 0.6);
+        
+        // Tree foliage
+        ctx.fillStyle = treeColor;
+        ctx.beginPath();
+        ctx.arc(x, y - size * 0.2, size * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+        
+        // Lighter highlights
+        ctx.fillStyle = this.lightenColor(treeColor, 0.2);
+        ctx.beginPath();
+        ctx.arc(x - size * 0.3, y - size * 0.1, size * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Helper method to draw a flower
+    drawFlower(ctx, x, y, color, size) {
+        // Flower petals
+        ctx.fillStyle = color;
+        for (let i = 0; i < 5; i++) {
+            const angle = (i * Math.PI * 2) / 5;
+            const petalX = x + Math.cos(angle) * size * 0.6;
+            const petalY = y + Math.sin(angle) * size * 0.6;
+            ctx.beginPath();
+            ctx.arc(petalX, petalY, size * 0.4, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        
+        // Flower center
+        ctx.fillStyle = '#FFD700';
+        ctx.beginPath();
+        ctx.arc(x, y, size * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Helper method to lighten a color
+    lightenColor(color, amount) {
+        const num = parseInt(color.replace("#", ""), 16);
+        const amt = Math.round(2.55 * amount * 100);
+        const R = (num >> 16) + amt;
+        const G = (num >> 8 & 0x00FF) + amt;
+        const B = (num & 0x0000FF) + amt;
+        return "#" + (0x1000000 + (R < 255 ? R < 1 ? 0 : R : 255) * 0x10000 +
+            (G < 255 ? G < 1 ? 0 : G : 255) * 0x100 +
+            (B < 255 ? B < 1 ? 0 : B : 255)).toString(16).slice(1);
+    }
+
+    // Helper method to darken a color
+    darkenColor(color, amount) {
+        const num = parseInt(color.replace("#", ""), 16);
+        const amt = Math.round(2.55 * amount * 100);
+        const R = (num >> 16) - amt;
+        const G = (num >> 8 & 0x00FF) - amt;
+        const B = (num & 0x0000FF) - amt;
+        return "#" + (0x1000000 + (R > 255 ? 255 : R < 0 ? 0 : R) * 0x10000 +
+            (G > 255 ? 255 : G < 0 ? 0 : G) * 0x100 +
+            (B > 255 ? 255 : B < 0 ? 0 : B)).toString(16).slice(1);
+    }
+
+    // Update the full screen background based on level and progress
+    updateFullScreenBackground(worldSaturation) {
+        const levelBackgrounds = {
+            0: { // Crimson Garden
+                sky: '#87CEEB',
+                hills: '#32CD32',
+                ground: '#228B22'
+            },
+            1: { // Azure Peaks
+                sky: '#87CEEB',
+                hills: '#4169E1',
+                ground: '#32CD32'
+            },
+            2: { // Verdant Forest
+                sky: '#98FB98',
+                hills: '#228B22',
+                ground: '#006400'
+            },
+            3: { // Golden Plains
+                sky: '#FFD700',
+                hills: '#DAA520',
+                ground: '#9ACD32'
+            },
+            4: { // Twilight Maze
+                sky: '#4B0082',
+                hills: '#8B008B',
+                ground: '#2F4F4F'
+            },
+            5: { // Crystal Cavern
+                sky: '#00CED1',
+                hills: '#20B2AA',
+                ground: '#008B8B'
+            },
+            6: { // Prism Valley
+                sky: '#FF69B4',
+                hills: '#DA70D6',
+                ground: '#BA55D3'
+            }
+        };
+
+        const levelBg = levelBackgrounds[this.level.id] || levelBackgrounds[0];
+        
+        // Apply grayscale filter to landscape based on progress
+        const grayAmount = 1 - worldSaturation;
+        const grayscalePercent = Math.round(grayAmount * 100);
+        const brightnessPercent = Math.round(70 + worldSaturation * 30);
+        
+        // Update main background gradient (no filter on body to keep dots colorful)
+        document.body.style.background = `linear-gradient(to bottom, ${levelBg.sky} 0%, ${levelBg.hills} 60%, ${levelBg.ground} 100%)`;
+        document.body.style.filter = 'none'; // Remove filter from body to keep game elements colorful
+        
+        // Apply color restoration filter only to landscape elements via CSS custom property
+        document.documentElement.style.setProperty('--landscape-filter', 
+            `grayscale(${grayscalePercent}%) brightness(${brightnessPercent}%)`);
+    }
+
+    // Draw garden environment exactly like the reference image
+    drawGarden(ctx, width, height) {
+        // Sky background - bright blue with gradient
+        const skyGradient = ctx.createLinearGradient(0, 0, 0, height * 0.7);
+        skyGradient.addColorStop(0, '#87CEEB');
+        skyGradient.addColorStop(1, '#B0E0E6');
+        ctx.fillStyle = skyGradient;
+        ctx.fillRect(0, 0, width, height * 0.7);
+        
+        // Fluffy white clouds
+        ctx.fillStyle = '#FFFFFF';
+        this.drawCloud(ctx, width * 0.2, height * 0.15, 30);
+        this.drawCloud(ctx, width * 0.7, height * 0.25, 25);
+        this.drawCloud(ctx, width * 0.5, height * 0.1, 20);
+        
+        // Background mountains - gray/blue silhouette
+        ctx.fillStyle = '#B0C4DE';
+        ctx.beginPath();
+        ctx.moveTo(0, height * 0.7);
+        ctx.lineTo(width * 0.2, height * 0.4);
+        ctx.lineTo(width * 0.4, height * 0.5);
+        ctx.lineTo(width * 0.6, height * 0.45);
+        ctx.lineTo(width * 0.8, height * 0.5);
+        ctx.lineTo(width, height * 0.4);
+        ctx.lineTo(width, height * 0.7);
+        ctx.closePath();
+        ctx.fill();
+        
+        // Green rolling hills
+        ctx.fillStyle = '#32CD32';
+        ctx.beginPath();
+        ctx.moveTo(0, height * 0.7);
+        ctx.quadraticCurveTo(width * 0.25, height * 0.6, width * 0.5, height * 0.65);
+        ctx.quadraticCurveTo(width * 0.75, height * 0.7, width, height * 0.6);
+        ctx.lineTo(width, height);
+        ctx.lineTo(0, height);
+        ctx.closePath();
+        ctx.fill();
+        
+        // Grass ground
+        ctx.fillStyle = '#228B22';
+        ctx.fillRect(0, height * 0.85, width, height * 0.15);
+        
+        // Trees - vibrant green with proper tree shapes
+        this.drawTree(ctx, width * 0.15, height * 0.7, 25);
+        this.drawTree(ctx, width * 0.85, height * 0.65, 30);
+        this.drawTree(ctx, width * 0.3, height * 0.75, 20);
+        this.drawTree(ctx, width * 0.7, height * 0.72, 22);
+        
+        // Colorful flowers scattered around like in the reference
+        const flowers = [
+            { x: width * 0.1, y: height * 0.9, color: '#FF69B4', size: 8 },
+            { x: width * 0.25, y: height * 0.88, color: '#FFD700', size: 6 },
+            { x: width * 0.4, y: height * 0.92, color: '#FF6347', size: 7 },
+            { x: width * 0.6, y: height * 0.89, color: '#FF69B4', size: 8 },
+            { x: width * 0.75, y: height * 0.91, color: '#FFD700', size: 6 },
+            { x: width * 0.9, y: height * 0.87, color: '#FF6347', size: 7 },
+            { x: width * 0.05, y: height * 0.85, color: '#9370DB', size: 5 },
+            { x: width * 0.35, y: height * 0.86, color: '#00CED1', size: 6 },
+            { x: width * 0.55, y: height * 0.93, color: '#9370DB', size: 5 },
+            { x: width * 0.8, y: height * 0.84, color: '#00CED1', size: 6 }
+        ];
+        
+        flowers.forEach(flower => {
+            this.drawFlower(ctx, flower.x, flower.y, flower.color, flower.size);
+        });
+    }
+
+    // Helper method to draw a fluffy cloud
+    drawCloud(ctx, x, y, size) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(x, y, size, 0, Math.PI * 2);
+        ctx.arc(x + size * 0.5, y, size * 0.8, 0, Math.PI * 2);
+        ctx.arc(x - size * 0.5, y, size * 0.8, 0, Math.PI * 2);
+        ctx.arc(x + size * 0.25, y - size * 0.5, size * 0.6, 0, Math.PI * 2);
+        ctx.arc(x - size * 0.25, y - size * 0.5, size * 0.6, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // Helper method to draw a proper tree
+    drawTree(ctx, x, y, size) {
+        // Tree trunk
+        ctx.fillStyle = '#8B4513';
+        ctx.fillRect(x - size * 0.1, y, size * 0.2, size * 0.6);
+        
+        // Tree foliage - main canopy
         ctx.fillStyle = '#228B22';
         ctx.beginPath();
-        ctx.arc(width * 0.8, height * 0.67, 14, 0, Math.PI * 2);
+        ctx.arc(x, y - size * 0.2, size * 0.8, 0, Math.PI * 2);
+        ctx.fill();
+        
+        // Lighter green highlights for depth
+        ctx.fillStyle = '#32CD32';
+        ctx.beginPath();
+        ctx.arc(x - size * 0.3, y - size * 0.1, size * 0.4, 0, Math.PI * 2);
         ctx.fill();
         
         ctx.beginPath();
-        ctx.arc(width * 0.9, height * 0.69, 11, 0, Math.PI * 2);
+        ctx.arc(x + size * 0.2, y - size * 0.3, size * 0.3, 0, Math.PI * 2);
         ctx.fill();
+    }
+
+    // Helper method to draw a colorful flower
+    drawFlower(ctx, x, y, color, size) {
+        // Flower petals
+        ctx.fillStyle = color;
+        for (let i = 0; i < 5; i++) {
+            const angle = (i * Math.PI * 2) / 5;
+            const petalX = x + Math.cos(angle) * size * 0.6;
+            const petalY = y + Math.sin(angle) * size * 0.6;
+            ctx.beginPath();
+            ctx.arc(petalX, petalY, size * 0.4, 0, Math.PI * 2);
+            ctx.fill();
+        }
         
-        // Left side flowers
-        ctx.fillStyle = '#FF69B4';
+        // Flower center
+        ctx.fillStyle = '#FFD700';
         ctx.beginPath();
-        ctx.arc(width * 0.05, height * 0.8, 8, 0, Math.PI * 2);
-        ctx.fill();
-        
-        ctx.fillStyle = '#FF1493';
-        ctx.beginPath();
-        ctx.arc(width * 0.25, height * 0.85, 6, 0, Math.PI * 2);
-        ctx.fill();
-        
-        // Right side flowers
-        ctx.fillStyle = '#FF69B4';
-        ctx.beginPath();
-        ctx.arc(width * 0.75, height * 0.82, 7, 0, Math.PI * 2);
-        ctx.fill();
-        
-        ctx.fillStyle = '#FF1493';
-        ctx.beginPath();
-        ctx.arc(width * 0.95, height * 0.87, 6, 0, Math.PI * 2);
+        ctx.arc(x, y, size * 0.3, 0, Math.PI * 2);
         ctx.fill();
     }
 
